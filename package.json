@@ -1,0 +1,263 @@
+{
+  "name": "dokploy",
+  "displayName": "Dokploy",
+  "description": "Manage Dokploy deployments, containers, and logs directly from VS Code. Multi-server support, live log streaming, and quick actions.",
+  "version": "0.1.0",
+  "publisher": "florianrichter",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization",
+    "Azure"
+  ],
+  "keywords": [
+    "dokploy",
+    "deployment",
+    "docker",
+    "compose",
+    "devops",
+    "paas",
+    "self-hosted",
+    "container",
+    "logs",
+    "traefik"
+  ],
+  "icon": "resources/icon.png",
+  "galleryBanner": {
+    "color": "#0a0a0a",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/devpanda0/dokploy-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/devpanda0/dokploy-vscode/issues"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dokploy",
+          "title": "Dokploy",
+          "icon": "resources/dokploy-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "dokploy": [
+        {
+          "id": "dokploy.projects",
+          "name": "Projects",
+          "icon": "resources/dokploy-activity.svg",
+          "contextualTitle": "Dokploy"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "dokploy.projects",
+        "contents": "No Dokploy connection configured.\n[Add Connection](command:dokploy.addConnection)\n\nLearn more at [dokploy.com](https://dokploy.com)."
+      }
+    ],
+    "commands": [
+      {
+        "command": "dokploy.addConnection",
+        "title": "Dokploy: Add Connection",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dokploy.switchConnection",
+        "title": "Dokploy: Switch Connection",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "dokploy.removeConnection",
+        "title": "Dokploy: Remove Connection"
+      },
+      {
+        "command": "dokploy.refresh",
+        "title": "Dokploy: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dokploy.deployService",
+        "title": "Deploy",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "dokploy.redeployService",
+        "title": "Redeploy",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dokploy.stopService",
+        "title": "Stop",
+        "icon": "$(stop)"
+      },
+      {
+        "command": "dokploy.startService",
+        "title": "Start",
+        "icon": "$(play)"
+      },
+      {
+        "command": "dokploy.viewLogs",
+        "title": "View Logs",
+        "icon": "$(output)"
+      },
+      {
+        "command": "dokploy.viewBuildLogs",
+        "title": "View Build Logs",
+        "icon": "$(file-text)"
+      },
+      {
+        "command": "dokploy.restartContainer",
+        "title": "Restart Container",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "dokploy.openInPanel",
+        "title": "Open in Dokploy Panel",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "dokploy.copyId",
+        "title": "Copy ID"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "dokploy.refresh",
+          "when": "view == dokploy.projects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dokploy.switchConnection",
+          "when": "view == dokploy.projects",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dokploy.addConnection",
+          "when": "view == dokploy.projects",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dokploy.deployService",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "dokploy.viewLogs",
+          "when": "view == dokploy.projects && viewItem == container",
+          "group": "inline@1"
+        },
+        {
+          "command": "dokploy.viewBuildLogs",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "1_logs"
+        },
+        {
+          "command": "dokploy.redeployService",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "2_deploy"
+        },
+        {
+          "command": "dokploy.stopService",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "2_deploy"
+        },
+        {
+          "command": "dokploy.startService",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "2_deploy"
+        },
+        {
+          "command": "dokploy.restartContainer",
+          "when": "view == dokploy.projects && viewItem == container",
+          "group": "2_actions"
+        },
+        {
+          "command": "dokploy.openInPanel",
+          "when": "view == dokploy.projects",
+          "group": "9_external"
+        },
+        {
+          "command": "dokploy.copyId",
+          "when": "view == dokploy.projects",
+          "group": "9_external"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Dokploy",
+      "properties": {
+        "dokploy.connections": {
+          "type": "array",
+          "default": [],
+          "description": "Dokploy server connections",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "url"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Friendly name for this connection"
+              },
+              "url": {
+                "type": "string",
+                "description": "Dokploy panel URL (e.g. https://panel.example.com)"
+              }
+            }
+          }
+        },
+        "dokploy.activeConnection": {
+          "type": "string",
+          "default": "",
+          "description": "Name of the currently active connection"
+        },
+        "dokploy.refreshInterval": {
+          "type": "number",
+          "default": 60,
+          "description": "Auto-refresh interval in seconds (0 to disable)"
+        },
+        "dokploy.logTailLines": {
+          "type": "number",
+          "default": 200,
+          "description": "Default number of log lines to fetch"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --minify",
+    "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap --watch",
+    "package": "vsce package",
+    "publish": "vsce publish"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@types/ws": "^8.5.10",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/devpanda0/dokploy-vscode"
+  },
+  "license": "MIT"
+}

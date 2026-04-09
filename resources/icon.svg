@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cube" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="url(#bg)"/>
+  <g transform="translate(64,68)">
+    <!-- Isometric cube -->
+    <path d="M0,-36 L31,-18 L31,18 L0,36 L-31,18 L-31,-18 Z" fill="url(#cube)" stroke="#e0f2fe" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M0,-36 L31,-18 L0,0 L-31,-18 Z" fill="#7dd3fc" stroke="#e0f2fe" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M0,0 L31,-18 L31,18 L0,36 Z" fill="#0ea5e9" opacity="0.85" stroke="#e0f2fe" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M0,0 L0,36 L-31,18 L-31,-18 Z" fill="#0369a1" opacity="0.9" stroke="#e0f2fe" stroke-width="1.5" stroke-linejoin="round"/>
+  </g>
+</svg>
