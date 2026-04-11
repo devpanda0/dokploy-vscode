@@ -12,12 +12,23 @@ export class ConnectionManager {
   private _onDidChange = new vscode.EventEmitter<void>()
   readonly onDidChange = this._onDidChange.event
 
-  constructor(private context: vscode.ExtensionContext) {}
+  constructor(private context: vscode.ExtensionContext) {
+    // React to settings changes from any source (including manual edits)
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('dokploy.connections') || e.affectsConfiguration('dokploy.activeConnection')) {
+        this._onDidChange.fire()
+      }
+    })
+  }
 
   getConnections(): Connection[] {
     return vscode.workspace.getConfiguration('dokploy').get<Connection[]>('connections') ?? []
   }
 
+  /**
+   * Returns the active connection name, preferring workspace setting over global.
+   * VS Code's getConfiguration() automatically resolves the most-specific scope.
+   */
   getActiveName(): string {
     return vscode.workspace.getConfiguration('dokploy').get<string>('activeConnection') ?? ''
   }
@@ -31,8 +42,20 @@ export class ConnectionManager {
     return this.getConnections().find((c) => c.name === name) ?? null
   }
 
+  /**
+   * Sets the active connection. Saves to workspace settings if a workspace
+   * is open (so each project remembers its own connection), otherwise global.
+   */
   async setActive(name: string): Promise<void> {
-    await vscode.workspace.getConfiguration('dokploy').update('activeConnection', name, vscode.ConfigurationTarget.Global)
+    const target = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0
+      ? vscode.ConfigurationTarget.Workspace
+      : vscode.ConfigurationTarget.Global
+    try {
+      await vscode.workspace.getConfiguration('dokploy').update('activeConnection', name, target)
+    } catch {
+      // Workspace may not allow settings (e.g. untrusted workspace) — fall back to global
+      await vscode.workspace.getConfiguration('dokploy').update('activeConnection', name, vscode.ConfigurationTarget.Global)
+    }
     this._onDidChange.fire()
   }
 
@@ -42,9 +65,11 @@ export class ConnectionManager {
       throw new Error(`Connection "${name}" already exists`)
     }
     all.push({ name, url })
+    // Connections list is always global so it's available in every workspace
     await vscode.workspace.getConfiguration('dokploy').update('connections', all, vscode.ConfigurationTarget.Global)
     await this.context.secrets.store(`${SECRET_PREFIX}${name}`, apiKey)
-    if (all.length === 1) {
+    // Active connection is workspace-scoped (set even on first connection so workspace remembers)
+    if (!this.getActiveName()) {
       await this.setActive(name)
     }
     this._onDidChange.fire()

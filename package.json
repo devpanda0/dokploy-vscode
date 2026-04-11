@@ -1,16 +1,15 @@
 {
   "name": "dokploy",
   "displayName": "Dokploy",
-  "description": "Manage Dokploy deployments, containers, and logs directly from VS Code. Multi-server support, live log streaming, and quick actions.",
-  "version": "0.1.0",
-  "publisher": "florianrichter",
+  "description": "Manage Dokploy deployments, containers, and logs from VS Code.",
+  "version": "0.5.0",
+  "publisher": "devpanda0",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
     "Other",
-    "Visualization",
-    "Azure"
+    "Visualization"
   ],
   "keywords": [
     "dokploy",
@@ -29,10 +28,11 @@
     "color": "#0a0a0a",
     "theme": "dark"
   },
-  "homepage": "https://github.com/devpanda0/dokploy-vscode#readme",
+  "homepage": "https://github.com/devpanda0/dokploy-vscode",
   "bugs": {
     "url": "https://github.com/devpanda0/dokploy-vscode/issues"
   },
+  "qna": "marketplace",
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished"
@@ -73,6 +73,10 @@
         "command": "dokploy.switchConnection",
         "title": "Dokploy: Switch Connection",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "dokploy.editConnection",
+        "title": "Dokploy: Edit Connection"
       },
       {
         "command": "dokploy.removeConnection",
@@ -126,6 +130,80 @@
       {
         "command": "dokploy.copyId",
         "title": "Copy ID"
+      },
+      {
+        "command": "dokploy.deployCurrentProject",
+        "title": "Dokploy: Deploy Current Project",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "dokploy.revealCurrentProject",
+        "title": "Dokploy: Reveal Current Project in Tree",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "dokploy.browseDeployments",
+        "title": "Browse Deployments",
+        "icon": "$(history)"
+      },
+      {
+        "command": "dokploy.openDomain",
+        "title": "Open Domain",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "dokploy.editDomain",
+        "title": "Edit Domain",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "dokploy.deleteDomain",
+        "title": "Delete Domain",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "dokploy.copyDomainUrl",
+        "title": "Copy URL"
+      },
+      {
+        "command": "dokploy.addDomain",
+        "title": "Add Domain",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dokploy.databaseDeploy",
+        "title": "Deploy",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "dokploy.databaseStop",
+        "title": "Stop",
+        "icon": "$(stop)"
+      },
+      {
+        "command": "dokploy.databaseStart",
+        "title": "Start",
+        "icon": "$(play)"
+      },
+      {
+        "command": "dokploy.databaseRebuild",
+        "title": "Rebuild",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dokploy.editEnvironment",
+        "title": "Edit Environment Variables",
+        "icon": "$(symbol-key)"
+      },
+      {
+        "command": "dokploy.editComposeSettings",
+        "title": "Advanced Settings",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "dokploy.editApplicationSettings",
+        "title": "Advanced Settings",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -148,9 +226,14 @@
       ],
       "view/item/context": [
         {
-          "command": "dokploy.deployService",
+          "command": "dokploy.viewBuildLogs",
           "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
           "group": "inline@1"
+        },
+        {
+          "command": "dokploy.deployService",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "inline@2"
         },
         {
           "command": "dokploy.viewLogs",
@@ -160,27 +243,97 @@
         {
           "command": "dokploy.viewBuildLogs",
           "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
-          "group": "1_logs"
+          "group": "1_logs@1"
+        },
+        {
+          "command": "dokploy.browseDeployments",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "1_logs@2"
+        },
+        {
+          "command": "dokploy.editEnvironment",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "3_edit@1"
+        },
+        {
+          "command": "dokploy.editComposeSettings",
+          "when": "view == dokploy.projects && viewItem == compose",
+          "group": "3_edit@2"
+        },
+        {
+          "command": "dokploy.editApplicationSettings",
+          "when": "view == dokploy.projects && viewItem == application",
+          "group": "3_edit@2"
+        },
+        {
+          "command": "dokploy.deployService",
+          "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
+          "group": "2_deploy@1"
         },
         {
           "command": "dokploy.redeployService",
           "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
-          "group": "2_deploy"
+          "group": "2_deploy@2"
         },
         {
           "command": "dokploy.stopService",
           "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
-          "group": "2_deploy"
+          "group": "2_deploy@3"
         },
         {
           "command": "dokploy.startService",
           "when": "view == dokploy.projects && viewItem =~ /^(compose|application)$/",
-          "group": "2_deploy"
+          "group": "2_deploy@4"
         },
         {
           "command": "dokploy.restartContainer",
           "when": "view == dokploy.projects && viewItem == container",
           "group": "2_actions"
+        },
+        {
+          "command": "dokploy.databaseDeploy",
+          "when": "view == dokploy.projects && viewItem == database",
+          "group": "inline@1"
+        },
+        {
+          "command": "dokploy.databaseStart",
+          "when": "view == dokploy.projects && viewItem == database",
+          "group": "2_db"
+        },
+        {
+          "command": "dokploy.databaseStop",
+          "when": "view == dokploy.projects && viewItem == database",
+          "group": "2_db"
+        },
+        {
+          "command": "dokploy.databaseRebuild",
+          "when": "view == dokploy.projects && viewItem == database",
+          "group": "2_db"
+        },
+        {
+          "command": "dokploy.openDomain",
+          "when": "view == dokploy.projects && viewItem == domain",
+          "group": "inline@1"
+        },
+        {
+          "command": "dokploy.editDomain",
+          "when": "view == dokploy.projects && viewItem == domain",
+          "group": "inline@2"
+        },
+        {
+          "command": "dokploy.copyDomainUrl",
+          "when": "view == dokploy.projects && viewItem == domain",
+          "group": "1_actions"
+        },
+        {
+          "command": "dokploy.deleteDomain",
+          "when": "view == dokploy.projects && viewItem == domain",
+          "group": "9_destructive"
+        },
+        {
+          "command": "dokploy.addDomain",
+          "when": "view == dokploy.projects && viewItem == domainsGroup",
+          "group": "inline@1"
         },
         {
           "command": "dokploy.openInPanel",
@@ -257,7 +410,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/devpanda0/dokploy-vscode"
+    "url": "git+https://github.com/devpanda0/dokploy-vscode.git"
   },
   "license": "MIT"
 }

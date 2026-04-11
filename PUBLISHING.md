@@ -6,7 +6,7 @@ Step-by-step guide to get this extension live on the marketplace.
 
 - A Microsoft account
 - An Azure DevOps organization (free)
-- The publisher name registered (this manifest uses `florianrichter`)
+- The publisher name registered (this manifest uses `devpanda0`)
 
 ## One-Time Setup
 
@@ -27,14 +27,14 @@ Step-by-step guide to get this extension live on the marketplace.
 1. Go to <https://marketplace.visualstudio.com/manage>
 2. Sign in with the same Microsoft account
 3. Click **Create publisher**
-4. Publisher ID: `florianrichter` (must match `package.json` `publisher` field)
+4. Publisher ID: `devpanda0` (must match `package.json` `publisher` field)
 5. Display name: `Florian Richter` (or anything)
 6. Fill in remaining details
 
 ### 3. Login to vsce Locally
 
 ```bash
-npx vsce login florianrichter
+npx vsce login devpanda0
 ```
 
 Paste your PAT when prompted. Credentials are cached in `~/.vsce`.
@@ -89,7 +89,7 @@ npx vsce publish major    # 0.1.0 → 1.0.0
 4. Upload to the marketplace
 
 The extension appears on the marketplace within a few minutes at:
-<https://marketplace.visualstudio.com/items?itemName=florianrichter.dokploy>
+<https://marketplace.visualstudio.com/items?itemName=devpanda0.dokploy>
 
 ## Updating
 
@@ -105,7 +105,7 @@ To also publish on the [Open VSX](https://open-vsx.org) registry (used by VSCodi
 
 ```bash
 npm install -g ovsx
-ovsx create-namespace florianrichter -p <token>
+ovsx create-namespace devpanda0 -p <token>
 ovsx publish dokploy-0.1.0.vsix -p <token>
 ```
 

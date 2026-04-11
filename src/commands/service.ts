@@ -2,8 +2,15 @@ import * as vscode from 'vscode'
 import type { DokployClient } from '../api/client.js'
 import type { ConnectionManager } from '../api/connections.js'
 import type { Deployment } from '../api/types.js'
+import { openForm } from '../forms/form.js'
 import { openContainerLogs, openDeploymentLogs } from '../logs/webview.js'
-import type { ApplicationNode, ComposeNode, ContainerNode } from '../tree/items.js'
+import type {
+  ApplicationNode,
+  ComposeNode,
+  ContainerNode,
+  DatabaseNode,
+  DomainNode,
+} from '../tree/items.js'
 
 type ServiceNode = ComposeNode | ApplicationNode
 
@@ -174,12 +181,11 @@ export async function startService(connections: ConnectionManager, node: Service
 }
 
 export async function viewLogs(
-  context: vscode.ExtensionContext,
   connections: ConnectionManager,
   node: ContainerNode,
 ): Promise<void> {
   await withClient(connections, async (client) => {
-    openContainerLogs(context, client, {
+    openContainerLogs(client, {
       containerId: node.container.containerId,
       containerName: node.container.name,
       serverId: node.serverId,
@@ -204,10 +210,24 @@ export async function viewBuildLogs(connections: ConnectionManager, node: Servic
     const name = isCompose(node) ? node.compose.name : node.application.name
     const serviceType = isCompose(node) ? 'compose' : 'application'
     const serviceId = isCompose(node) ? node.compose.composeId : node.application.applicationId
+
+    // Deployment records have serverId=null. We need the serverId from the
+    // compose/application itself. Lazy-load details if not already cached.
+    if (!node.details) {
+      try {
+        if (isCompose(node)) {
+          node.details = await client.get('/compose.one', { composeId: node.compose.composeId })
+        } else {
+          node.details = await client.get('/application.one', { applicationId: node.application.applicationId })
+        }
+      } catch {}
+    }
+    const serverId = node.details?.serverId ?? latest.serverId
+
     openDeploymentLogs(client, {
       logPath: latest.logPath,
       serviceName: name,
-      serverId: latest.serverId,
+      serverId,
       serviceType,
       serviceId,
       deploymentId: latest.deploymentId,
@@ -228,25 +248,417 @@ export async function restartContainer(connections: ConnectionManager, node: Con
   })
 }
 
-export async function openInPanel(connections: ConnectionManager, node: ServiceNode | ContainerNode): Promise<void> {
+export async function openInPanel(
+  connections: ConnectionManager,
+  node: ServiceNode | ContainerNode | DatabaseNode | DomainNode,
+): Promise<void> {
   const client = await connections.getActiveClient()
   if (!client) return
   let path = '/dashboard/projects'
   if ('compose' in node) {
-    path = `/dashboard/project/${node.compose.composeId}/services/compose/${node.compose.composeId}`
+    path = `/dashboard/project/${node.projectId}/environment/${node.environmentId}/services/compose/${node.compose.composeId}`
   } else if ('application' in node) {
-    path = `/dashboard/project/${node.application.applicationId}/services/application/${node.application.applicationId}`
+    path = `/dashboard/project/${node.projectId}/environment/${node.environmentId}/services/application/${node.application.applicationId}`
+  } else if ('dbType' in node) {
+    path = `/dashboard/project/${node.projectId}/environment/${node.environmentId}/services/${node.dbType}/${node.dbId}`
   }
   vscode.env.openExternal(vscode.Uri.parse(`${client.panelUrl}${path}`))
 }
 
-export async function copyId(node: ServiceNode | ContainerNode): Promise<void> {
+export async function copyId(
+  node: ServiceNode | ContainerNode | DatabaseNode | DomainNode,
+): Promise<void> {
   let id = ''
   if ('compose' in node) id = node.compose.composeId
   else if ('application' in node) id = node.application.applicationId
   else if ('container' in node) id = node.container.containerId
+  else if ('dbType' in node) id = node.dbId
+  else if ('domain' in node) id = node.domain.domainId
   if (id) {
     await vscode.env.clipboard.writeText(id)
     vscode.window.showInformationMessage(`Copied: ${id}`)
   }
+}
+
+// ── Database actions ──────────────────────────────────────────────────────
+
+async function dbAction(
+  connections: ConnectionManager,
+  node: DatabaseNode,
+  action: 'deploy' | 'start' | 'stop' | 'rebuild',
+  title: string,
+): Promise<void> {
+  const idField = `${node.dbType}Id`
+  if (action === 'stop') {
+    const confirm = await vscode.window.showWarningMessage(`Stop ${node.db.name ?? node.dbType}?`, { modal: true }, 'Stop')
+    if (confirm !== 'Stop') return
+  }
+  await withClient(connections, async (client) => {
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title },
+      async () => {
+        await client.post(`/${node.dbType}.${action}`, { [idField]: node.dbId })
+        await sleep(2000)
+        vscode.commands.executeCommand('dokploy.refresh')
+      },
+    )
+  })
+}
+
+export const databaseDeploy = (c: ConnectionManager, n: DatabaseNode) => dbAction(c, n, 'deploy', `Deploying ${n.db.name ?? n.dbType}`)
+export const databaseStart = (c: ConnectionManager, n: DatabaseNode) => dbAction(c, n, 'start', `Starting ${n.db.name ?? n.dbType}`)
+export const databaseStop = (c: ConnectionManager, n: DatabaseNode) => dbAction(c, n, 'stop', `Stopping ${n.db.name ?? n.dbType}`)
+export const databaseRebuild = (c: ConnectionManager, n: DatabaseNode) => dbAction(c, n, 'rebuild', `Rebuilding ${n.db.name ?? n.dbType}`)
+
+// ── Domain ────────────────────────────────────────────────────────────────
+
+export async function openDomain(node: DomainNode): Promise<void> {
+  const protocol = node.domain.https ? 'https' : 'http'
+  const url = `${protocol}://${node.domain.host}${node.domain.path ?? ''}`
+  vscode.env.openExternal(vscode.Uri.parse(url))
+}
+
+export async function copyDomainUrl(node: DomainNode): Promise<void> {
+  const protocol = node.domain.https ? 'https' : 'http'
+  const url = `${protocol}://${node.domain.host}${node.domain.path ?? ''}`
+  await vscode.env.clipboard.writeText(url)
+  vscode.window.showInformationMessage(`Copied: ${url}`)
+}
+
+async function loadComposeServices(client: DokployClient, composeId: string): Promise<string[]> {
+  try {
+    const services = await client.get<string[]>('/compose.loadServices', { composeId })
+    return Array.isArray(services) ? services : []
+  } catch {
+    return []
+  }
+}
+
+export async function editDomain(connections: ConnectionManager, node: DomainNode): Promise<void> {
+  const client = await connections.getActiveClient()
+  if (!client) {
+    vscode.window.showWarningMessage('No active Dokploy connection')
+    return
+  }
+
+  const d = node.domain
+  const isComposeDomain = node.parentService?.type === 'compose'
+
+  // For compose domains, fetch the available services to populate the dropdown
+  let serviceField: import('../forms/form.js').FormField | null = null
+  if (isComposeDomain && node.parentService) {
+    const services = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'Loading services...' },
+      () => loadComposeServices(client, node.parentService!.id),
+    )
+
+    if (services.length > 0) {
+      serviceField = {
+        id: 'serviceName',
+        label: 'Docker Service',
+        type: 'select',
+        value: d.serviceName ?? services[0]!,
+        options: services.map((s) => ({ label: s, value: s })),
+        description: 'The service from docker-compose.yml that should receive traffic',
+        group: 'Domain',
+      }
+    } else {
+      // Fallback to text input if loading failed
+      serviceField = {
+        id: 'serviceName',
+        label: 'Docker Service',
+        type: 'text',
+        value: d.serviceName ?? '',
+        description: 'The service from docker-compose.yml that should receive traffic',
+        group: 'Domain',
+      }
+    }
+  }
+
+  const fields: import('../forms/form.js').FormField[] = [
+    {
+      id: 'host',
+      label: 'Hostname',
+      type: 'text',
+      value: d.host,
+      required: true,
+      placeholder: 'app.example.com',
+      group: 'Domain',
+    },
+    {
+      id: 'path',
+      label: 'URL Path',
+      type: 'text',
+      value: d.path ?? '/',
+      placeholder: '/',
+      description: 'Path prefix for routing (use / for root)',
+      group: 'Domain',
+    },
+  ]
+
+  if (serviceField) fields.push(serviceField)
+
+  fields.push(
+    {
+      id: 'port',
+      label: 'Target Port',
+      type: 'number',
+      value: d.port ?? '',
+      placeholder: '3000',
+      required: true,
+      group: 'Routing',
+    },
+    {
+      id: 'https',
+      label: 'Use HTTPS',
+      type: 'checkbox',
+      value: d.https,
+      description: 'Enable HTTPS with the selected certificate',
+      group: 'Routing',
+    },
+    {
+      id: 'certificateType',
+      label: 'Certificate Type',
+      type: 'select',
+      value: d.certificateType ?? 'letsencrypt',
+      options: [
+        { label: 'Let\'s Encrypt (automatic)', value: 'letsencrypt' },
+        { label: 'Custom', value: 'custom' },
+        { label: 'None', value: 'none' },
+      ],
+      group: 'Routing',
+    },
+  )
+
+  openForm({
+    title: `Edit Domain — ${d.host}`,
+    icon: 'globe',
+    submitLabel: 'Save Changes',
+    fields,
+    onSubmit: async (values) => {
+      try {
+        await client.post('/domain.update', {
+          domainId: d.domainId,
+          host: values.host,
+          port: values.port,
+          path: values.path || '/',
+          https: values.https,
+          certificateType: values.certificateType,
+          serviceName: values.serviceName || null,
+        })
+        vscode.window.showInformationMessage(`Domain ${values.host} updated`)
+        vscode.commands.executeCommand('dokploy.refresh')
+        return null
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err)
+      }
+    },
+  })
+}
+
+export async function deleteDomain(connections: ConnectionManager, node: DomainNode): Promise<void> {
+  const confirm = await vscode.window.showWarningMessage(
+    `Delete domain "${node.domain.host}"?`,
+    { modal: true },
+    'Delete',
+  )
+  if (confirm !== 'Delete') return
+  await withClient(connections, async (client) => {
+    await client.post('/domain.delete', { domainId: node.domain.domainId })
+    vscode.window.showInformationMessage(`Domain ${node.domain.host} deleted`)
+    vscode.commands.executeCommand('dokploy.refresh')
+  })
+}
+
+export async function addDomain(
+  connections: ConnectionManager,
+  node: ComposeNode | ApplicationNode | { parentService: { type: 'compose' | 'application'; id: string } },
+): Promise<void> {
+  const client = await connections.getActiveClient()
+  if (!client) {
+    vscode.window.showWarningMessage('No active Dokploy connection')
+    return
+  }
+
+  let parentType: 'compose' | 'application'
+  let parentId: string
+  if ('compose' in node) {
+    parentType = 'compose'
+    parentId = node.compose.composeId
+  } else if ('application' in node) {
+    parentType = 'application'
+    parentId = node.application.applicationId
+  } else {
+    parentType = node.parentService.type
+    parentId = node.parentService.id
+  }
+
+  const fields: import('../forms/form.js').FormField[] = [
+    {
+      id: 'host',
+      label: 'Hostname',
+      type: 'text',
+      required: true,
+      placeholder: 'app.example.com',
+      group: 'Domain',
+    },
+    {
+      id: 'path',
+      label: 'URL Path',
+      type: 'text',
+      value: '/',
+      placeholder: '/',
+      description: 'Path prefix for routing (use / for root)',
+      group: 'Domain',
+    },
+  ]
+
+  if (parentType === 'compose') {
+    const services = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'Loading services...' },
+      () => loadComposeServices(client, parentId),
+    )
+
+    if (services.length > 0) {
+      fields.push({
+        id: 'serviceName',
+        label: 'Docker Service',
+        type: 'select',
+        value: services[0]!,
+        required: true,
+        options: services.map((s) => ({ label: s, value: s })),
+        description: 'The service from docker-compose.yml that should receive traffic',
+        group: 'Domain',
+      })
+    } else {
+      fields.push({
+        id: 'serviceName',
+        label: 'Docker Service',
+        type: 'text',
+        required: true,
+        placeholder: 'web',
+        description: 'The service name from docker-compose.yml that should receive traffic',
+        group: 'Domain',
+      })
+    }
+  }
+
+  fields.push(
+    {
+      id: 'port',
+      label: 'Target Port',
+      type: 'number',
+      value: 3000,
+      required: true,
+      group: 'Routing',
+    },
+    {
+      id: 'https',
+      label: 'Use HTTPS',
+      type: 'checkbox',
+      value: true,
+      description: 'Enable HTTPS with the selected certificate',
+      group: 'Routing',
+    },
+    {
+      id: 'certificateType',
+      label: 'Certificate Type',
+      type: 'select',
+      value: 'letsencrypt',
+      options: [
+        { label: 'Let\'s Encrypt (automatic)', value: 'letsencrypt' },
+        { label: 'None', value: 'none' },
+      ],
+      group: 'Routing',
+    },
+  )
+
+  openForm({
+    title: 'Add Domain',
+    icon: 'add',
+    submitLabel: 'Create Domain',
+    fields,
+    onSubmit: async (values) => {
+      try {
+        const body: Record<string, unknown> = {
+          host: values.host,
+          port: values.port,
+          path: values.path || '/',
+          https: values.https,
+          certificateType: values.certificateType,
+        }
+        if (parentType === 'compose') {
+          body.composeId = parentId
+          body.serviceName = values.serviceName
+          body.domainType = 'compose'
+        } else {
+          body.applicationId = parentId
+        }
+        await client.post('/domain.create', body)
+        vscode.window.showInformationMessage(`Domain ${values.host} created`)
+        vscode.commands.executeCommand('dokploy.refresh')
+        return null
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err)
+      }
+    },
+  })
+}
+
+// ── Browse Deployments (history Quick Pick) ───────────────────────────────
+
+export async function browseDeployments(connections: ConnectionManager, node: ServiceNode): Promise<void> {
+  await withClient(connections, async (client) => {
+    const endpoint = isCompose(node) ? '/deployment.allByCompose' : '/deployment.all'
+    const param = isCompose(node)
+      ? { composeId: node.compose.composeId }
+      : { applicationId: node.application.applicationId }
+    const deployments = await client.get<Deployment[]>(endpoint, param)
+    if (!deployments.length) {
+      vscode.window.showInformationMessage('No deployments yet')
+      return
+    }
+
+    const statusIcon = (s: string) => {
+      if (s === 'done') return '$(check)'
+      if (s === 'error') return '$(error)'
+      if (s === 'running') return '$(sync~spin)'
+      return '$(circle-slash)'
+    }
+
+    const items = deployments.map((d) => ({
+      label: `${statusIcon(d.status)} ${(d.title ?? 'Untitled').split('\n')[0]}`,
+      description: d.status,
+      detail: new Date(d.createdAt).toLocaleString(),
+      deployment: d,
+    }))
+
+    const picked = await vscode.window.showQuickPick(items, {
+      placeHolder: `Select a deployment (${deployments.length} total)`,
+      matchOnDescription: true,
+      matchOnDetail: true,
+    })
+    if (!picked) return
+
+    // Get serverId from compose/application details
+    if (!node.details) {
+      try {
+        if (isCompose(node)) {
+          node.details = await client.get('/compose.one', { composeId: node.compose.composeId })
+        } else {
+          node.details = await client.get('/application.one', { applicationId: node.application.applicationId })
+        }
+      } catch {}
+    }
+    const serverId = node.details?.serverId ?? picked.deployment.serverId
+
+    openDeploymentLogs(client, {
+      logPath: picked.deployment.logPath,
+      serviceName: isCompose(node) ? node.compose.name : node.application.name,
+      serverId,
+      serviceType: isCompose(node) ? 'compose' : 'application',
+      serviceId: isCompose(node) ? node.compose.composeId : node.application.applicationId,
+      deploymentId: picked.deployment.deploymentId,
+    })
+  })
 }

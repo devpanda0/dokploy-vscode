@@ -12,7 +12,6 @@ export interface ContainerLogsContext {
   containerId: string
   containerName: string
   serverId: string | null
-  /** Optional service info for additional actions like redeploy */
   serviceType?: 'compose' | 'application'
   serviceId?: string
 }
@@ -26,150 +25,29 @@ export interface DeploymentLogsContext {
   deploymentId: string
 }
 
-export function openContainerLogs(
-  context: vscode.ExtensionContext,
-  client: DokployClient,
-  ctx: ContainerLogsContext,
-): void {
-  const key = `container:${ctx.containerId}`
-  const existing = activePanels.get(key)
-  if (existing) {
-    existing.panel.reveal()
-    return
+/**
+ * Safely posts a message to a webview, ignoring errors if the panel
+ * has been disposed (e.g. user closed the tab while a stream was still active).
+ */
+function safePost(panel: vscode.WebviewPanel, message: unknown): void {
+  try {
+    void panel.webview.postMessage(message)
+  } catch {
+    // Panel disposed — ignore
   }
-
-  const panel = vscode.window.createWebviewPanel(
-    'dokploy.logs',
-    `Logs: ${ctx.containerName}`,
-    vscode.ViewColumn.Active,
-    {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-    },
-  )
-
-  panel.iconPath = new vscode.ThemeIcon('output')
-  panel.webview.html = renderHtml(ctx.containerName, 'container')
-
-  const tail = vscode.workspace.getConfiguration('dokploy').get<number>('logTailLines') ?? 200
-  const params: Record<string, string> = {
-    containerId: ctx.containerId,
-    tail: String(tail),
-    since: 'all',
-  }
-  if (ctx.serverId) params.serverId = ctx.serverId
-
-  let currentStream = client.openWebSocket('/docker-container-logs', params)
-  bindStream(currentStream, panel)
-
-  panel.webview.onDidReceiveMessage(async (msg) => {
-    try {
-      if (msg.type === 'reconnect') {
-        currentStream.close()
-        currentStream = client.openWebSocket('/docker-container-logs', params)
-        bindStream(currentStream, panel)
-        panel.webview.postMessage({ type: 'system', data: 'Reconnected' })
-      } else if (msg.type === 'restart') {
-        await runWithProgress(`Restarting ${ctx.containerName}`, async () => {
-          await client.post('/docker.restartContainer', { containerId: ctx.containerId })
-          await sleep(2000)
-        })
-        panel.webview.postMessage({ type: 'system', data: 'Container restarted' })
-        currentStream.close()
-        currentStream = client.openWebSocket('/docker-container-logs', params)
-        bindStream(currentStream, panel)
-      } else if (msg.type === 'stop' && ctx.serviceType && ctx.serviceId) {
-        await runWithProgress('Stopping service', async () => {
-          await client.post(`/${ctx.serviceType}.stop`, { [`${ctx.serviceType}Id`]: ctx.serviceId })
-        })
-        panel.webview.postMessage({ type: 'system', data: 'Service stopped' })
-      } else if (msg.type === 'start' && ctx.serviceType && ctx.serviceId) {
-        await runWithProgress('Starting service', async () => {
-          await client.post(`/${ctx.serviceType}.start`, { [`${ctx.serviceType}Id`]: ctx.serviceId })
-        })
-        panel.webview.postMessage({ type: 'system', data: 'Service started' })
-      } else if (msg.type === 'redeploy' && ctx.serviceType && ctx.serviceId) {
-        const sType = ctx.serviceType
-        const sId = ctx.serviceId
-        await runDeployWithProgress(client, sType, sId, ctx.containerName, 'redeploy')
-        panel.webview.postMessage({ type: 'system', data: 'Redeploy finished' })
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      panel.webview.postMessage({ type: 'error', data: msg })
-      vscode.window.showErrorMessage(`Dokploy: ${msg}`)
-    }
-  })
-
-  panel.onDidDispose(() => {
-    currentStream.close()
-    activePanels.delete(key)
-  })
-
-  activePanels.set(key, { panel, stream: currentStream })
 }
 
-export function openDeploymentLogs(
-  client: DokployClient,
-  ctx: DeploymentLogsContext,
-): void {
-  const key = `deploy:${ctx.logPath}`
-  const existing = activePanels.get(key)
-  if (existing) {
-    existing.panel.reveal()
-    return
-  }
-
-  const panel = vscode.window.createWebviewPanel(
-    'dokploy.buildLogs',
-    `Build: ${ctx.serviceName}`,
-    vscode.ViewColumn.Active,
-    {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-    },
-  )
-
-  panel.iconPath = new vscode.ThemeIcon('file-text')
-  panel.webview.html = renderHtml(ctx.serviceName, 'build')
-
-  const params: Record<string, string> = { logPath: ctx.logPath }
-  if (ctx.serverId) params.serverId = ctx.serverId
-
-  const stream = client.openWebSocket('/listen-deployment', params)
-  bindStream(stream, panel)
-
-  panel.webview.onDidReceiveMessage(async (msg) => {
-    try {
-      if (msg.type === 'cancel') {
-        await runWithProgress('Cancelling deployment', async () => {
-          await client.post(`/${ctx.serviceType}.cancelDeployment`, { [`${ctx.serviceType}Id`]: ctx.serviceId })
-        })
-        panel.webview.postMessage({ type: 'system', data: 'Deployment cancelled' })
-      } else if (msg.type === 'redeploy') {
-        await runDeployWithProgress(client, ctx.serviceType, ctx.serviceId, ctx.serviceName, 'redeploy')
-        panel.webview.postMessage({ type: 'system', data: 'Redeploy finished' })
-      }
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      panel.webview.postMessage({ type: 'error', data: errMsg })
-      vscode.window.showErrorMessage(`Dokploy: ${errMsg}`)
-    }
-  })
-
-  panel.onDidDispose(() => {
-    stream.close()
-    activePanels.delete(key)
-  })
-
-  activePanels.set(key, { panel, stream })
-}
-
-function bindStream(stream: WsStream, panel: vscode.WebviewPanel): void {
+function bindStream(stream: WsStream, panel: vscode.WebviewPanel, isDisposed: () => boolean): void {
   stream
-    .onMessage((data) => panel.webview.postMessage({ type: 'log', data }))
-    .onError((err) => panel.webview.postMessage({ type: 'error', data: err.message }))
-    .onClose(() => panel.webview.postMessage({ type: 'closed' }))
+    .onMessage((data) => {
+      if (!isDisposed()) safePost(panel, { type: 'log', data })
+    })
+    .onError((err) => {
+      if (!isDisposed()) safePost(panel, { type: 'error', data: err.message })
+    })
+    .onClose(() => {
+      if (!isDisposed()) safePost(panel, { type: 'closed' })
+    })
 }
 
 function sleep(ms: number): Promise<void> {
@@ -248,6 +126,155 @@ async function runDeployWithProgress(
       vscode.window.showWarningMessage(`${serviceName}: deployment timed out`)
     },
   )
+}
+
+export function openContainerLogs(
+  client: DokployClient,
+  ctx: ContainerLogsContext,
+): void {
+  const key = `container:${ctx.containerId}`
+  const existing = activePanels.get(key)
+  if (existing) {
+    existing.panel.reveal()
+    return
+  }
+
+  const panel = vscode.window.createWebviewPanel(
+    'dokploy.logs',
+    `Logs: ${ctx.containerName}`,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+    },
+  )
+
+  panel.iconPath = new vscode.ThemeIcon('output')
+  panel.webview.html = renderHtml(ctx.containerName, 'container')
+
+  let disposed = false
+  const isDisposed = () => disposed
+
+  const tail = vscode.workspace.getConfiguration('dokploy').get<number>('logTailLines') ?? 200
+  const params: Record<string, string> = {
+    containerId: ctx.containerId,
+    tail: String(tail),
+    since: 'all',
+  }
+  if (ctx.serverId) params.serverId = ctx.serverId
+
+  let currentStream = client.openWebSocket('/docker-container-logs', params)
+  bindStream(currentStream, panel, isDisposed)
+
+  panel.webview.onDidReceiveMessage(async (msg) => {
+    if (disposed) return
+    try {
+      if (msg.type === 'reconnect') {
+        currentStream.close()
+        currentStream = client.openWebSocket('/docker-container-logs', params)
+        bindStream(currentStream, panel, isDisposed)
+        safePost(panel, { type: 'system', data: 'Reconnected' })
+      } else if (msg.type === 'restart') {
+        await runWithProgress(`Restarting ${ctx.containerName}`, async () => {
+          await client.post('/docker.restartContainer', { containerId: ctx.containerId })
+          await sleep(2000)
+        })
+        if (disposed) return
+        safePost(panel, { type: 'system', data: 'Container restarted' })
+        currentStream.close()
+        currentStream = client.openWebSocket('/docker-container-logs', params)
+        bindStream(currentStream, panel, isDisposed)
+      } else if (msg.type === 'stop' && ctx.serviceType && ctx.serviceId) {
+        await runWithProgress('Stopping service', async () => {
+          await client.post(`/${ctx.serviceType}.stop`, { [`${ctx.serviceType}Id`]: ctx.serviceId })
+        })
+        safePost(panel, { type: 'system', data: 'Service stopped' })
+      } else if (msg.type === 'start' && ctx.serviceType && ctx.serviceId) {
+        await runWithProgress('Starting service', async () => {
+          await client.post(`/${ctx.serviceType}.start`, { [`${ctx.serviceType}Id`]: ctx.serviceId })
+        })
+        safePost(panel, { type: 'system', data: 'Service started' })
+      } else if (msg.type === 'redeploy' && ctx.serviceType && ctx.serviceId) {
+        const sType = ctx.serviceType
+        const sId = ctx.serviceId
+        await runDeployWithProgress(client, sType, sId, ctx.containerName, 'redeploy')
+        safePost(panel, { type: 'system', data: 'Redeploy finished' })
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err)
+      safePost(panel, { type: 'error', data: errMsg })
+      vscode.window.showErrorMessage(`Dokploy: ${errMsg}`)
+    }
+  })
+
+  panel.onDidDispose(() => {
+    disposed = true
+    currentStream.close()
+    activePanels.delete(key)
+  })
+
+  activePanels.set(key, { panel, stream: currentStream })
+}
+
+export function openDeploymentLogs(
+  client: DokployClient,
+  ctx: DeploymentLogsContext,
+): void {
+  const key = `deploy:${ctx.logPath}`
+  const existing = activePanels.get(key)
+  if (existing) {
+    existing.panel.reveal()
+    return
+  }
+
+  const panel = vscode.window.createWebviewPanel(
+    'dokploy.buildLogs',
+    `Build: ${ctx.serviceName}`,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+    },
+  )
+
+  panel.iconPath = new vscode.ThemeIcon('file-text')
+  panel.webview.html = renderHtml(ctx.serviceName, 'build')
+
+  let disposed = false
+  const isDisposed = () => disposed
+
+  const params: Record<string, string> = { logPath: ctx.logPath }
+  if (ctx.serverId) params.serverId = ctx.serverId
+
+  const stream = client.openWebSocket('/listen-deployment', params)
+  bindStream(stream, panel, isDisposed)
+
+  panel.webview.onDidReceiveMessage(async (msg) => {
+    if (disposed) return
+    try {
+      if (msg.type === 'cancel') {
+        await runWithProgress('Cancelling deployment', async () => {
+          await client.post(`/${ctx.serviceType}.cancelDeployment`, { [`${ctx.serviceType}Id`]: ctx.serviceId })
+        })
+        safePost(panel, { type: 'system', data: 'Deployment cancelled' })
+      } else if (msg.type === 'redeploy') {
+        await runDeployWithProgress(client, ctx.serviceType, ctx.serviceId, ctx.serviceName, 'redeploy')
+        safePost(panel, { type: 'system', data: 'Redeploy finished' })
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err)
+      safePost(panel, { type: 'error', data: errMsg })
+      vscode.window.showErrorMessage(`Dokploy: ${errMsg}`)
+    }
+  })
+
+  panel.onDidDispose(() => {
+    disposed = true
+    stream.close()
+    activePanels.delete(key)
+  })
+
+  activePanels.set(key, { panel, stream })
 }
 
 function renderHtml(title: string, kind: 'container' | 'build'): string {
@@ -347,11 +374,6 @@ function renderHtml(title: string, kind: 'container' | 'build'): string {
     color: var(--button-fg);
     border-color: var(--button-bg);
   }
-  .toolbar button.danger:hover:not(:disabled) {
-    background: var(--vscode-inputValidation-errorBackground);
-    border-color: var(--error);
-    color: var(--error);
-  }
   .toolbar .stats {
     color: var(--muted);
     font-size: 11px;
@@ -435,7 +457,6 @@ function renderHtml(title: string, kind: 'container' | 'build'): string {
   const clearBtn = document.getElementById('clear');
   const filterErrorsBtn = document.getElementById('filterErrors');
 
-  // Replace $(icon) syntax in button labels with emoji equivalents
   const ICONS = {
     'restart': '↻',
     'stop': '■',
@@ -449,7 +470,6 @@ function renderHtml(title: string, kind: 'container' | 'build'): string {
     btn.innerHTML = btn.innerHTML.replace(/\\$\\(([^)]+)\\)/g, (_, name) => ICONS[name] || '');
   }
 
-  // Action button handlers
   function bind(id, type) {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => vscode.postMessage({ type }));

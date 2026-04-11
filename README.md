@@ -1,10 +1,5 @@
 # Dokploy for VS Code
 
-[![Version](https://img.shields.io/visual-studio-marketplace/v/florianrichter.dokploy)](https://marketplace.visualstudio.com/items?itemName=florianrichter.dokploy)
-[![Downloads](https://img.shields.io/visual-studio-marketplace/d/florianrichter.dokploy)](https://marketplace.visualstudio.com/items?itemName=florianrichter.dokploy)
-[![Rating](https://img.shields.io/visual-studio-marketplace/r/florianrichter.dokploy)](https://marketplace.visualstudio.com/items?itemName=florianrichter.dokploy)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-
 Manage your [Dokploy](https://dokploy.com) deployments, containers, and logs directly from VS Code. Browse all your services in the sidebar, stream live logs in a dedicated tab, and trigger deploys with one click.
 
 ## Features
@@ -63,11 +58,23 @@ Tree-view context actions (right-click):
 
 - **Deploy** / **Redeploy** — trigger a build
 - **Stop** / **Start** — control service state
-- **View Logs** — open container runtime logs
+- **View Logs** — open container runtime logs in a webview tab
 - **View Build Logs** — open the latest deployment's build output
+- **Browse Deployments...** — pick any past deployment to view its logs
+- **Environment Variables...** — edit env vars, build args, build secrets
+- **Advanced Settings...** — compose or application settings (isolated deployment, watch paths, resource limits, etc.)
+- **Add / Edit / Delete Domain** — full domain management with service dropdown
 - **Restart Container** — restart a single container
 - **Open in Panel** — open the service in your Dokploy web UI
 - **Copy ID** — copy compose/application/container ID to clipboard
+
+Additional commands:
+
+| Command | Description |
+| ------- | ----------- |
+| `Dokploy: Deploy Current Project` | Auto-detect Dokploy service via git remote, deploy |
+| `Dokploy: Reveal Current Project` | Show quick actions for the detected service |
+| `Dokploy: Edit Connection` | Edit an existing connection's URL or API key |
 
 ## Settings
 
@@ -92,12 +99,10 @@ Tree-view context actions (right-click):
 
 ## Roadmap
 
-- Inline environment variable editor
-- Deployment history with diffs
-- Domain management UI
-- Backup management
-- Database query/exec interface
+- Backup management UI
+- Database actions (start/stop/rebuild from tree)
 - Compose file editor with validation
+- Monitoring graphs (CPU/memory per container)
 
 ## Issues & Contributions
 
@@ -107,7 +112,7 @@ Pull requests welcome! See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE) © Florian Richter
+[MIT](LICENSE) © DevPanda
 
 ---
 

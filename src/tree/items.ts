@@ -6,6 +6,7 @@ import type {
   ComposeService,
   Container,
   DatabaseListItem,
+  Domain,
   Environment,
   Project,
 } from '../api/types.js'
@@ -16,7 +17,10 @@ export type DokployNode =
   | ComposeNode
   | ApplicationNode
   | ContainerNode
+  | ContainersGroupNode
+  | DomainsGroupNode
   | DatabaseNode
+  | DomainNode
   | MessageNode
 
 export class ProjectNode extends vscode.TreeItem {
@@ -56,7 +60,11 @@ export class ComposeNode extends vscode.TreeItem {
   contextValue = 'compose'
   /** Full details, lazy-loaded when expanded */
   details?: ComposeService
-  constructor(public compose: ComposeListItem) {
+  constructor(
+    public compose: ComposeListItem,
+    public projectId: string,
+    public environmentId: string,
+  ) {
     super(compose.name, vscode.TreeItemCollapsibleState.Collapsed)
     this.iconPath = statusIcon(compose.composeStatus)
     this.description = compose.composeStatus
@@ -67,11 +75,43 @@ export class ComposeNode extends vscode.TreeItem {
 export class ApplicationNode extends vscode.TreeItem {
   contextValue = 'application'
   details?: Application
-  constructor(public application: ApplicationListItem) {
+  constructor(
+    public application: ApplicationListItem,
+    public projectId: string,
+    public environmentId: string,
+  ) {
     super(application.name, vscode.TreeItemCollapsibleState.Collapsed)
     this.iconPath = statusIcon(application.applicationStatus)
     this.description = application.applicationStatus
     this.id = `app:${application.applicationId}`
+  }
+}
+
+export class ContainersGroupNode extends vscode.TreeItem {
+  contextValue = 'containersGroup'
+  constructor(
+    public appName: string,
+    public serverId: string | null,
+    public parentService: { type: 'compose' | 'application'; id: string },
+    public count?: number,
+  ) {
+    super('Containers', vscode.TreeItemCollapsibleState.Expanded)
+    this.iconPath = new vscode.ThemeIcon('package')
+    if (count !== undefined) this.description = `${count}`
+    this.id = `containers-group:${parentService.type}:${parentService.id}`
+  }
+}
+
+export class DomainsGroupNode extends vscode.TreeItem {
+  contextValue = 'domainsGroup'
+  constructor(
+    public domains: Domain[],
+    public parentService: { type: 'compose' | 'application'; id: string },
+  ) {
+    super('Domains', vscode.TreeItemCollapsibleState.Collapsed)
+    this.iconPath = new vscode.ThemeIcon('globe')
+    this.description = `${domains.length}`
+    this.id = `domains-group:${parentService.type}:${parentService.id}`
   }
 }
 
@@ -96,11 +136,38 @@ export class ContainerNode extends vscode.TreeItem {
 
 export class DatabaseNode extends vscode.TreeItem {
   contextValue = 'database'
-  constructor(public dbType: string, public db: DatabaseListItem, public id_: string) {
-    super(db.name ?? `${dbType} (${id_.slice(0, 6)})`, vscode.TreeItemCollapsibleState.None)
+  constructor(
+    public dbType: 'postgres' | 'mysql' | 'mariadb' | 'mongo' | 'redis',
+    public db: DatabaseListItem,
+    public dbId: string,
+    public projectId: string,
+    public environmentId: string,
+  ) {
+    super(db.name ?? `${dbType} (${dbId.slice(0, 6)})`, vscode.TreeItemCollapsibleState.None)
     this.iconPath = statusIcon(db.applicationStatus ?? 'idle')
     this.description = `${dbType}${db.applicationStatus ? ' · ' + db.applicationStatus : ''}`
-    this.id = `db:${dbType}:${id_}`
+    this.id = `db:${dbType}:${dbId}`
+  }
+}
+
+export class DomainNode extends vscode.TreeItem {
+  contextValue = 'domain'
+  constructor(
+    public domain: Domain,
+    public parentService?: { type: 'compose' | 'application'; id: string },
+  ) {
+    const protocol = domain.https ? 'https' : 'http'
+    const portSuffix = domain.port ? ` :${domain.port}` : ''
+    super(domain.host, vscode.TreeItemCollapsibleState.None)
+    this.iconPath = new vscode.ThemeIcon(domain.https ? 'lock' : 'globe')
+    this.description = `${domain.serviceName ?? ''}${portSuffix}`
+    this.tooltip = `${protocol}://${domain.host}${domain.path ?? ''}`
+    this.id = `domain:${domain.domainId}`
+    this.command = {
+      command: 'dokploy.openDomain',
+      title: 'Open Domain',
+      arguments: [this],
+    }
   }
 }
 

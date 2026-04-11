@@ -5,8 +5,11 @@ import {
   ApplicationNode,
   ComposeNode,
   ContainerNode,
+  ContainersGroupNode,
   DatabaseNode,
   type DokployNode,
+  DomainNode,
+  DomainsGroupNode,
   EnvironmentNode,
   MessageNode,
   ProjectNode,
@@ -57,13 +60,13 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<DokployNode
       const envs = element.project.environments ?? []
       // If only one environment, skip the env node and show services directly
       if (envs.length === 1) {
-        return this.environmentChildren(envs[0]!)
+        return this.environmentChildren(element.project.projectId, envs[0]!)
       }
       return envs.map((env) => new EnvironmentNode(element.project.projectId, env))
     }
 
     if (element instanceof EnvironmentNode) {
-      return this.environmentChildren(element.environment)
+      return this.environmentChildren(element.projectId, element.environment)
     }
 
     if (element instanceof ComposeNode) {
@@ -74,7 +77,7 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<DokployNode
           return [new MessageNode(`Failed: ${err instanceof Error ? err.message : String(err)}`, 'error')]
         }
       }
-      return this.fetchContainers(element.details.appName, element.details.serverId, {
+      return this.serviceChildren(element.details.appName, element.details.serverId, element.details.domains, {
         type: 'compose',
         id: element.compose.composeId,
       })
@@ -88,22 +91,48 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<DokployNode
           return [new MessageNode(`Failed: ${err instanceof Error ? err.message : String(err)}`, 'error')]
         }
       }
-      return this.fetchContainers(element.details.appName, element.details.serverId, {
+      return this.serviceChildren(element.details.appName, element.details.serverId, element.details.domains, {
         type: 'application',
         id: element.application.applicationId,
       })
     }
 
+    if (element instanceof ContainersGroupNode) {
+      return this.fetchContainers(element.appName, element.serverId, element.parentService)
+    }
+
+    if (element instanceof DomainsGroupNode) {
+      if (!element.domains.length) {
+        return [new MessageNode('No domains configured', 'globe')]
+      }
+      return element.domains.map((d) => new DomainNode(d, element.parentService))
+    }
+
     return []
   }
 
-  private environmentChildren(env: import('../api/types.js').Environment): DokployNode[] {
+  private serviceChildren(
+    appName: string,
+    serverId: string | null,
+    domains: import('../api/types.js').Domain[] | undefined,
+    parentService: { type: 'compose' | 'application'; id: string },
+  ): DokployNode[] {
+    const nodes: DokployNode[] = [
+      new ContainersGroupNode(appName, serverId, parentService),
+    ]
+    if (domains && domains.length > 0) {
+      nodes.push(new DomainsGroupNode(domains, parentService))
+    }
+    return nodes
+  }
+
+  private environmentChildren(projectId: string, env: import('../api/types.js').Environment): DokployNode[] {
     const nodes: DokployNode[] = []
     for (const compose of env.compose ?? []) {
-      nodes.push(new ComposeNode(compose))
+      nodes.push(new ComposeNode(compose, projectId, env.environmentId))
     }
     for (const app of env.applications ?? []) {
-      nodes.push(new ApplicationNode(app))
+      nodes.push(new ApplicationNode(app, projectId, env.environmentId))
     }
     for (const [type, idField] of [
       ['postgres', 'postgresId'],
@@ -115,7 +144,7 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<DokployNode
       const list = env[type] ?? []
       for (const db of list) {
         const id = db[idField] as string | undefined
-        if (id) nodes.push(new DatabaseNode(type, db, id))
+        if (id) nodes.push(new DatabaseNode(type, db, id, projectId, env.environmentId))
       }
     }
     return nodes
