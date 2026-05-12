@@ -2,7 +2,7 @@
   "name": "dokploy",
   "displayName": "Dokploy",
   "description": "Manage Dokploy deployments, containers, and logs from VS Code.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "devpanda0",
   "engines": {
     "vscode": "^1.85.0"

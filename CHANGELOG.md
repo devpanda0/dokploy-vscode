@@ -5,6 +5,16 @@ All notable changes to the Dokploy extension will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-05-04
+
+### Fixed
+
+- **"Unexpected end of JSON input"** when deploying a stopped service via the rocket icon. The API client now defensively parses empty response bodies instead of calling `res.json()` on them. Bug reported by `not limited` on Discord.
+
+### Changed
+
+- Bumped `@types/vscode` to 1.118.0, `@vscode/vsce` to 3.9.1, and `@types/node` to 20.19.41. Patched transitive `fast-uri` vulnerability (GHSA-q3j6-qgpj-74h6, GHSA-v39h-62p7-jpjc).
+
 ## [0.5.0] - 2026-04-09
 
 ### Added
