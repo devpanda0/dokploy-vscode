@@ -30,10 +30,7 @@ export class DokployClient {
     const res = await fetch(url.toString(), {
       headers: { 'x-api-key': this.apiKey, Accept: 'application/json' },
     })
-    if (!res.ok) {
-      throw new Error(`Dokploy API ${res.status}: ${await res.text()}`)
-    }
-    return res.json() as Promise<T>
+    return this.parseResponse<T>(res)
   }
 
   async post<T = unknown>(path: string, body?: unknown): Promise<T> {
@@ -46,10 +43,33 @@ export class DokployClient {
       },
       body: body ? JSON.stringify(body) : undefined,
     })
+    return this.parseResponse<T>(res)
+  }
+
+  /**
+   * Parse a Dokploy API response defensively. Some mutations (e.g. deploy,
+   * redeploy) can return 200 OK with an empty body when queued — calling
+   * res.json() on those throws "Unexpected end of JSON input". Read as text
+   * first and only parse when there's content.
+   */
+  private async parseResponse<T>(res: Response): Promise<T> {
+    const text = await res.text()
     if (!res.ok) {
-      throw new Error(`Dokploy API ${res.status}: ${await res.text()}`)
+      throw new Error(`Dokploy API ${res.status}: ${text || res.statusText}`)
     }
-    return res.json() as Promise<T>
+    if (!text) {
+      // Empty body — treat as success-with-no-data
+      return undefined as unknown as T
+    }
+    try {
+      return JSON.parse(text) as T
+    } catch (err) {
+      throw new Error(
+        `Dokploy API ${res.status}: invalid JSON response (${
+          err instanceof Error ? err.message : String(err)
+        }) — body: ${text.slice(0, 200)}`,
+      )
+    }
   }
 
   /**
